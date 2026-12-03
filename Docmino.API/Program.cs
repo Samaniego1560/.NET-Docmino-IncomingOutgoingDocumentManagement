@@ -39,16 +39,13 @@ app.UseMiddleware<JwtMiddleware>();
 //add backgroung jobs
 app.Services.UseScheduler(scheduler =>
 {
-    //scheduler.Schedule<DocumentExpirationProcessingJob>().DailyAtHour(12);
-    scheduler.Schedule<DocumentExpirationProcessingJob>().EveryMinute();
+    scheduler.Schedule<DocumentExpirationProcessingJob>().DailyAtHour(12);
+    // (desplegado de prueba) se usa una vez al día en lugar de cada minuto para no saturar el hosting gratuito
 });
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
+// Swagger disponible siempre (el entorno desplegado de prueba expone su OpenAPI para el análisis DAST con OWASP ZAP)
+app.UseSwagger();
+app.UseSwaggerUI();
 
 // This applies any pending migrations
 using (var scope = app.Services.CreateScope())
@@ -61,17 +58,26 @@ using (var scope = app.Services.CreateScope())
 app.UseCors(corsPolicyBuilder => corsPolicyBuilder.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 
 
-app.UseStaticFiles(new StaticFileOptions
+// Archivos estáticos locales: solo si la carpeta configurada existe (evita fallo al arrancar cuando no se usa almacenamiento local)
+var rutaSample = app.Configuration["FileStorageSettings:Test"];
+if (!string.IsNullOrWhiteSpace(rutaSample) && Directory.Exists(rutaSample))
 {
-    FileProvider = new PhysicalFileProvider(app.Configuration["FileStorageSettings:Test"] ?? ""),
-    RequestPath = app.Configuration["FileStorageSettings:BaseSamplePath"] ?? ""
-});
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(rutaSample),
+        RequestPath = app.Configuration["FileStorageSettings:BaseSamplePath"] ?? ""
+    });
+}
 
-app.UseStaticFiles(new StaticFileOptions
+var rutaArchivos = app.Configuration["FileStorageSettings:Path"];
+if (!string.IsNullOrWhiteSpace(rutaArchivos) && Directory.Exists(rutaArchivos))
 {
-    FileProvider = new PhysicalFileProvider(app.Configuration["FileStorageSettings:Path"] ?? ""),
-    RequestPath = app.Configuration["FileStorageSettings:BaseFilePath"] ?? ""
-});
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(rutaArchivos),
+        RequestPath = app.Configuration["FileStorageSettings:BaseFilePath"] ?? ""
+    });
+}
 
 app.UseHttpsRedirection();
 

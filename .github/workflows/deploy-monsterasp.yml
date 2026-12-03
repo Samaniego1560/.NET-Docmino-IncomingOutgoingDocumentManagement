@@ -1,0 +1,63 @@
+name: Publicar Docmino en MonsterASP
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:   # permite ejecutarlo a mano desde la pestaña Actions
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Compilar y publicar la API
+        run: dotnet publish Docmino.API/Docmino.API.csproj -c Release -o publish
+
+      - name: Generar appsettings.json del despliegue (la conexión viene del secreto; nada se guarda en el repo)
+        run: |
+          python3 - <<'PY'
+          import os, io, json, secrets
+          cfg = {
+              "ConnectionStrings": { "Database": os.environ["DB_CONNECTION"] },
+              "TokenSettings": {
+                  "SecretKey": secrets.token_urlsafe(48),
+                  "AccessTokenExpirationInMinutes": 120,
+                  "RefreshTokenExpirationInMinutes": 10080,
+                  "Issuer": "Docmino",
+                  "Audience": "DocminoClient"
+              },
+              "EmailSettings": {
+                  "Email": "no-reply@docmino.local", "Password": "unused",
+                  "Host": "localhost", "DisplayName": "Docmino", "Port": 25
+              },
+              "CloudinarySettings": {
+                  "UrlFormat": "https://res.cloudinary.com", "CloudName": "demo",
+                  "ApiKey": "000000000000000", "ApiSecret": "unused", "ExpireSignatureMinutes": 60
+              },
+              "FileStorageSettings": {
+                  "Test": "", "BaseSamplePath": "/samples", "Path": "", "BaseFilePath": "/files"
+              },
+              "Logging": { "LogLevel": { "Default": "Information", "Microsoft.AspNetCore": "Warning" } },
+              "AllowedHosts": "*"
+          }
+          io.open("publish/appsettings.json", "w", encoding="utf-8").write(json.dumps(cfg, indent=2, ensure_ascii=False))
+          print("appsettings.json generado para el despliegue")
+          PY
+        env:
+          DB_CONNECTION: ${{ secrets.DB_CONNECTION }}
+
+      - name: Subir por FTP a MonsterASP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./publish/
+          server-dir: /wwwroot/
